@@ -1,4 +1,4 @@
-# FitScore AI – Resume-to-Job Matching & Candidate Ranking System
+# SkillSense : Candidate Scoring System
 
 A complete end-to-end machine learning and Flask web application that compares candidate resumes (`.pdf` and `.docx`) against custom job descriptions, predicts continuous `0–100` suitability scores, classifies suitability categories, ranks applicants in descending order, and explains matched/missing skills and experience alignment.
 
@@ -10,10 +10,10 @@ A complete end-to-end machine learning and Flask web application that compares c
 
 - **Home & SaaS Landing Page:** Clean, responsive interface explaining AI resume analysis, candidate ranking, skill-gap detection, and suitability scoring.
 - **Custom Job Description & Multi-Resume Screening:** Supports single or batch `.pdf` and `.docx` uploads with drag-and-drop, individual file removal, client/server validation, and safe temporary-directory cleanup.
-- **Exact Phase 2 & 3 ML Integration:**
-  - `CatBoost Regressor` (`resume_screening_model.pkl`) predicts continuous `0–100` suitability scores.
+- **Refined Phase 2 & 3 ML Integration:**
+  - `CatBoost Regressor (Tuned)` (`resume_screening_model.pkl`) predicts continuous `0–100` suitability scores.
   - `Logistic Regression (Balanced)` (`resume_classification_model.pkl`) independently predicts one of five categories (`Very Poor`, `Poor`, `Moderate`, `Good`, `Excellent`).
-  - Reuses the fitted Phase 2 `TfidfVectorizer`, `SKILL_SYNONYMS` normalization dictionary, and exact `22`-feature engineering pipeline.
+  - Reuses the fitted Phase 2 `TfidfVectorizer`, expanded `SKILL_SYNONYMS` normalization dictionary, and exact `22`-feature engineering pipeline.
 - **Ranking Dashboard & Analytics:** Searchable, filterable candidate ranking table, CSV export, Chart.js analytics (score comparison, category distribution, score distribution, required skill match comparison), and per-candidate detail pages with grounded explanations.
 - **Session Isolation & Privacy:** Results are scoped to each user's active screening session so separate job descriptions never mix, and uploaded files are deleted immediately after processing.
 

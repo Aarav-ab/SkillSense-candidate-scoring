@@ -1,4 +1,4 @@
-"""Reusable Phase 3 ML screening logic for the FitScore AI Flask application.
+"""Reusable Phase 3 ML screening logic for SkillSense : Candidate Scoring System.
 
 This module extracts the exact Phase 3 functions from Resume_Screening_System.ipynb
 so that the web application uses identical preprocessing, TF-IDF vectorization,
@@ -46,6 +46,105 @@ def load_and_verify_models(
     return reg_bundle, cls_bundle
 
 
+_CUSTOM_SKILL_GROUPS = [
+    {"dsa", "data structures", "data structures & algorithms", "data structures and algorithms"},
+    {"oop", "oops", "object-oriented programming", "object oriented programming"},
+    {"dbms", "database management system", "database management systems"},
+    {"os", "operating system", "operating systems"},
+    {"cn", "computer network", "computer networks"},
+    {"c++", "cpp"},
+    {"rag", "retrieval-augmented generation", "retrieval augmented generation"},
+    {"webhook", "webhooks"},
+]
+
+_STRICT_CASE_ACRONYMS = {"os", "cn"}
+
+_ACTION_VERB_START = re.compile(
+    r"^(?:architected|authored|built|collaborated|constructed|created|designed|developed|"
+    r"engineered|evaluated|executed|implemented|integrated|led|managed|migrated|modeled|"
+    r"optimized|orchestrated|prevented|researched|trained|utilized)\b",
+    flags=re.I,
+)
+
+
+def _expand_skill_variants(skill, skill_synonyms=None):
+    """Return normalized matching variants for a skill (synonyms, parenthetical tags, singular/plural)."""
+    sk = skill.strip().lower()
+    variants = {sk}
+
+    m_paren = re.match(r"^(.+?)\s*\(([^()]+)\)\s*$", sk)
+    if m_paren:
+        variants.add(m_paren.group(1).strip())
+        variants.add(m_paren.group(2).strip())
+
+    if skill_synonyms:
+        canon = skill_synonyms.get(sk, sk)
+        variants.add(canon)
+        for alias, target in skill_synonyms.items():
+            if target == canon or alias == sk:
+                variants.add(alias)
+
+    expanded = set(variants)
+    for v in variants:
+        for grp in _CUSTOM_SKILL_GROUPS:
+            if v in grp:
+                expanded.update(grp)
+        if " " in v and not v.endswith("ss"):
+            if v.endswith("s") and len(v) > 4:
+                expanded.add(v[:-1])
+            elif not v.endswith("s"):
+                expanded.add(v + "s")
+    return expanded
+
+
+def _text_contains_skill(skill, text, res_skills=None, skill_synonyms=None):
+    """Check whether resume/project text or parsed skills satisfy a target skill."""
+    variants = _expand_skill_variants(skill, skill_synonyms)
+    if res_skills and variants.intersection(res_skills):
+        return True
+
+    low_text = text.lower()
+    for v in variants:
+        if not v:
+            continue
+        pat = r"(?<!\w)" + re.escape(v) + r"(?!\w)"
+        if v in _STRICT_CASE_ACRONYMS:
+            if re.search(r"(?<!\w)" + re.escape(v.upper()) + r"(?!\w)", text):
+                return True
+        elif re.search(pat, low_text):
+            return True
+    return False
+
+
+def _detect_education_tier(text, edu_rank_map, include_undergrad=False):
+    """Detect highest education tier using token-boundary regexes to avoid substring false positives."""
+    low = text.lower()
+    bachelor_pattern = (
+        r"(?<!\w)(?:bachelor(?:'s|s)?|b\.?tech|b\.e\.?|b\.?sc\.?|bca|b\.s\.?|undergraduate)(?!\w)"
+        if include_undergrad
+        else r"(?<!\w)(?:bachelor(?:'s|s)?|b\.?tech|b\.e\.?|b\.?sc\.?|bca|b\.s\.?)(?!\w)"
+    )
+    tiers = [
+        ("PhD", r"(?<!\w)(?:ph\.?d\.?|doctorate)(?!\w)"),
+        ("Master's", r"(?<!\w)(?:master(?:'s|s)?|m\.?tech|mca|mba|m\.?sc\.?|m\.s\.?)(?!\w)"),
+        ("Bachelor's", bachelor_pattern),
+        ("Diploma", r"(?<!\w)diploma(?!\w)"),
+    ]
+    for label, pattern in tiers:
+        if re.search(pattern, low):
+            return edu_rank_map[label], label
+    return 0, "Not Specified"
+
+
+def _skill_already_represented(cand_sk, existing_skills, skill_synonyms):
+    """Avoid adding duplicate alias/parenthetical tags when a canonical equivalent is already present."""
+    cand_variants = _expand_skill_variants(cand_sk, skill_synonyms)
+    return any(
+        cand_variants.intersection(_expand_skill_variants(existing, skill_synonyms))
+        for existing in existing_skills
+    )
+
+
 def validate_and_parse_jd(jd_text, skill_synonyms, known_skills, edu_rank_map):
     """Validate a custom job description and extract role, skills, experience, and degree."""
     if jd_text is None or not str(jd_text).strip():
@@ -62,8 +161,8 @@ def validate_and_parse_jd(jd_text, skill_synonyms, known_skills, edu_rank_map):
     # 1. Extract target role (supports custom roles beyond the 15 dataset roles)
     job_role = "Custom Role"
     role_patterns = [
-        r"(?:Join us as a[n]?|hiring a[n]?|needs a[n]?|looking for a[n]?|seeking a[n]?)\s+([A-Za-z0-9\/\-\s]{2,45}?)(?:\.|,|with|to|skilled|who|for|\n)",
-        r"^([A-Za-z0-9\/\-\s]{2,45}?)\s+(?:opening|role|position)\b",
+        r"(?:Join us as a[n]?|hiring a[n]?|needs a[n]?|looking for a[n]?|seeking a[n]?)\s+([A-Za-z0-9\/\&\-\s]{2,65}?)(?:\.|,|\(|with|to|skilled|who|for|\n)",
+        r"^([A-Za-z0-9\/\&\-\s]{2,65}?)\s+(?:opening|role|position)\b",
     ]
     for pat in role_patterns:
         match = re.search(pat, jd_clean, flags=re.I)
@@ -98,7 +197,7 @@ def validate_and_parse_jd(jd_text, skill_synonyms, known_skills, edu_rank_map):
             idx = req_section.lower().index(rm.lower())
             raw_req = req_section[idx + len(rm):].split(".")[0]
             for item in re.split(r",|;| and ", raw_req):
-                cleaned_item = item.strip()
+                cleaned_item = item.strip(" .:;\"")
                 if cleaned_item and len(cleaned_item.split()) <= 4:
                     req_skills.add(norm_sk(cleaned_item))
             break
@@ -106,21 +205,22 @@ def validate_and_parse_jd(jd_text, skill_synonyms, known_skills, edu_rank_map):
     if pref_section:
         raw_pref = pref_section.split(".")[0].replace("is a plus", "")
         for item in re.split(r",|;| and ", raw_pref):
-            cleaned_item = item.strip()
+            cleaned_item = item.strip(" .:;\"")
             if cleaned_item and len(cleaned_item.split()) <= 4:
                 pref_skills.add(norm_sk(cleaned_item))
 
-    # Known-skill fallback scan across free-form text
+    # Known-skill fallback scan across free-form text (skipping already-represented equivalents)
     req_lower = req_section.lower()
     pref_lower = pref_section.lower()
     for sk in known_skills:
+        canon = norm_sk(sk)
         pat = r"\b" + re.escape(sk.lower()) + r"\b"
-        if re.search(pat, req_lower):
-            req_skills.add(norm_sk(sk))
-        if pref_section and re.search(pat, pref_lower):
-            pref_skills.add(norm_sk(sk))
+        if re.search(pat, req_lower) and not _skill_already_represented(canon, req_skills, skill_synonyms):
+            req_skills.add(canon)
+        if pref_section and re.search(pat, pref_lower) and not _skill_already_represented(canon, pref_skills | req_skills, skill_synonyms):
+            pref_skills.add(canon)
 
-    pref_skills = pref_skills - req_skills
+    pref_skills = {ps for ps in pref_skills if not _skill_already_represented(ps, req_skills, skill_synonyms)}
 
     # 3. Extract minimum required experience
     exp_specified = True
@@ -135,24 +235,9 @@ def validate_and_parse_jd(jd_text, skill_synonyms, known_skills, edu_rank_map):
             exp_specified = False
 
     # 4. Extract minimum required education
-    edu_specified = True
     jd_lower = jd_clean.lower()
-    req_edu_label = "Not Specified"
-    if any(k in jd_lower for k in ["phd", "doctorate"]):
-        req_edu = edu_rank_map["PhD"]
-        req_edu_label = "PhD"
-    elif any(k in jd_lower for k in ["master", "m.tech", "mba", "mca", "m.sc"]):
-        req_edu = edu_rank_map["Master's"]
-        req_edu_label = "Master's"
-    elif any(k in jd_lower for k in ["bachelor", "b.tech", "b.e.", "b.sc", "bca", "undergraduate"]):
-        req_edu = edu_rank_map["Bachelor's"]
-        req_edu_label = "Bachelor's"
-    elif "diploma" in jd_lower:
-        req_edu = edu_rank_map["Diploma"]
-        req_edu_label = "Diploma"
-    else:
-        req_edu = 0
-        edu_specified = False
+    req_edu, req_edu_label = _detect_education_tier(jd_clean, edu_rank_map, include_undergrad=True)
+    edu_specified = req_edu > 0
 
     stop_kw = {
         "with", "and", "the", "for", "are", "you", "will", "work",
@@ -200,7 +285,17 @@ def extract_text_from_resume(file_path):
             parts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
             for table in doc.tables:
                 for row in table.rows:
-                    row_vals = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                    seen_tc = set()
+                    row_vals = []
+                    for cell in row.cells:
+                        # Merged DOCX cells repeat the same _tc element across columns
+                        tc_id = id(cell._tc)
+                        if tc_id in seen_tc:
+                            continue
+                        seen_tc.add(tc_id)
+                        cell_txt = cell.text.strip()
+                        if cell_txt:
+                            row_vals.append(cell_txt)
                     if row_vals:
                         parts.append(" | ".join(row_vals))
             raw_text = "\n".join(parts).strip()
@@ -240,33 +335,73 @@ def parse_resume_experience(resume_text):
 
 def parse_resume_education(resume_text, edu_rank_map):
     """Extract highest education tier and label from resume text."""
-    low = resume_text.lower()
-    if any(k in low for k in ["phd", "ph.d", "doctorate"]):
-        return edu_rank_map["PhD"], "PhD"
-    if any(k in low for k in ["master", "m.tech", "mca", "mba", "m.sc", "m.s."]):
-        return edu_rank_map["Master's"], "Master's"
-    if any(k in low for k in ["bachelor", "b.tech", "b.e.", "b.sc", "bca", "b.s."]):
-        return edu_rank_map["Bachelor's"], "Bachelor's"
-    if "diploma" in low:
-        return edu_rank_map["Diploma"], "Diploma"
-    return 0, "Not Specified"
+    return _detect_education_tier(resume_text, edu_rank_map)
+
+
+def _group_section_entries(lines):
+    """Group wrapped lines and project bullet descriptions into distinct section entries."""
+    if not lines:
+        return []
+
+    bullet_re = re.compile(r"^(?:[-•*–]|\d+[.)])\s+")
+    if any(bullet_re.match(line) for line in lines):
+        grouped = []
+        for line in lines:
+            if bullet_re.match(line) or not grouped:
+                grouped.append(line)
+            else:
+                grouped[-1] = f"{grouped[-1]} {line}"
+        return grouped
+
+    # Merge obvious wrapped lines before grouping header + description lines
+    merged = []
+    for line in lines:
+        if merged:
+            prev = merged[-1]
+            prev_open = not prev.endswith((".", "!", "?"))
+            is_short_wrap = len(line.split()) <= 2 and "|" not in line
+            if prev.endswith((",", "-", "–", "(")) or (prev_open and (line[0].islower() or is_short_wrap)):
+                merged[-1] = f"{prev} {line}"
+                continue
+        merged.append(line)
+
+    entries = []
+    has_desc = False
+    for line in merged:
+        is_sentence = line.endswith((".", "!", "?"))
+        has_long_colon = ":" in line and len(line.split(":", 1)[1].split()) >= 6
+        is_action = bool(_ACTION_VERB_START.match(line))
+        is_tech_stack = not has_desc and not is_sentence and line.count(",") >= 2
+
+        if not entries:
+            entries.append(line)
+            has_desc = is_sentence or is_action or has_long_colon
+        elif is_sentence or is_action or has_long_colon or is_tech_stack:
+            entries[-1] = f"{entries[-1]} {line}"
+            if is_sentence or is_action or has_long_colon:
+                has_desc = True
+        else:
+            entries.append(line)
+            has_desc = False
+    return entries
 
 
 def extract_section_bullets_from_text(resume_text, header_keywords, stop_keywords):
-    """Capture lines belonging to a resume section such as PROJECTS or CERTIFICATIONS."""
+    """Capture logical entries belonging to a resume section such as PROJECTS or CERTIFICATIONS."""
     lines = resume_text.split("\n")
     capturing = False
     collected = []
     for line in lines:
         low = line.strip().lower()
-        if any(low == h or low.startswith(h + ":") for h in header_keywords):
+        norm_header = re.sub(r"[:|\-\s]+$", "", low).strip()
+        if norm_header in header_keywords or any(low.startswith(h + ":") for h in header_keywords):
             capturing = True
             continue
-        if capturing and any(low == s or low.startswith(s + ":") for s in stop_keywords):
+        if capturing and (norm_header in stop_keywords or any(low.startswith(s + ":") for s in stop_keywords)):
             break
         if capturing and line.strip():
             collected.append(line.strip())
-    return collected
+    return _group_section_entries(collected)
 
 
 def build_inference_features(resume_text, jd_info, reg_bundle):
@@ -281,12 +416,11 @@ def build_inference_features(resume_text, jd_info, reg_bundle):
         return skill_synonyms.get(cleaned, cleaned)
 
     res_skills = set()
-    m_sk = re.search(
-        r"SKILLS\s*\n(.+?)(?:\n(?:EXPERIENCE|EDUCATION|PROJECTS|CERTIFICATIONS)\b|$)",
+    for m_sk in re.finditer(
+        r"(?:TECHNICAL\s+)?SKILLS\s*\n(.+?)(?:\n(?:WORK\s+EXPERIENCE|EXPERIENCE|EDUCATION|PROJECTS?|CERTIFICATIONS?|ACHIEVEMENTS|EXTRACURRICULAR)\b|$)",
         resume_text,
         flags=re.S | re.I,
-    )
-    if m_sk:
+    ):
         for item in re.split(r",|\||;", m_sk.group(1)):
             if item.strip() and len(item.strip().split()) <= 4:
                 res_skills.add(norm_sk(item))
@@ -298,6 +432,10 @@ def build_inference_features(resume_text, jd_info, reg_bundle):
 
     req_skills = jd_info["req_skills"]
     pref_skills = jd_info["pref_skills"]
+
+    for sk in req_skills | pref_skills:
+        if _text_contains_skill(sk, resume_text, res_skills=res_skills, skill_synonyms=skill_synonyms):
+            res_skills.add(sk)
 
     matched_req = sorted(res_skills.intersection(req_skills))
     missing_req = sorted(req_skills.difference(res_skills))
@@ -313,8 +451,10 @@ def build_inference_features(resume_text, jd_info, reg_bundle):
     exp_diff = cand_exp - req_exp
     meets_exp = 1 if cand_exp >= req_exp else 0
 
-    header_chunk = " ".join(resume_text.split("\n")[:5]).lower()
-    role_words = [w for w in re.findall(r"[a-z0-9]+", jd_info["job_role"].lower()) if len(w) > 2]
+    header_chunk = " ".join(resume_text.split("\n")[:15]).lower()
+    role_stop = {"fresher", "entry", "level", "intern", "internship", "junior", "senior", "lead", "associate", "trainee"}
+    all_role_words = [w for w in re.findall(r"[a-z0-9]+", jd_info["job_role"].lower()) if len(w) > 2]
+    role_words = [w for w in all_role_words if w not in role_stop] or all_role_words
     if jd_info["job_role"] != "Custom Role" and role_words:
         matched_role_words = sum(1 for w in role_words if w in header_chunk)
         role_aligned = 1 if matched_role_words >= max(1, len(role_words) - 1) else 0
@@ -336,23 +476,25 @@ def build_inference_features(resume_text, jd_info, reg_bundle):
         meets_edu = 0
         edu_suit = 0.0
 
-    proj_lines = extract_section_bullets_from_text(
-        resume_text, ["projects", "key projects"], ["certifications", "education", "experience", "skills"]
-    )
-    cert_lines = extract_section_bullets_from_text(
-        resume_text, ["certifications", "licenses & certifications"], ["projects", "education", "experience", "skills"]
-    )
+    common_stops = [
+        "education", "experience", "work experience", "skills", "technical skills",
+        "achievements", "extracurricular & academic achievements", "summary",
+        "competitive programming & technical strengths", "technical strengths",
+        "core competencies", "extracurricular activities", "awards", "publications",
+    ]
+    proj_headers = ["project", "projects", "key projects", "academic projects", "personal projects"]
+    cert_headers = ["certification", "certifications", "licenses & certifications", "licenses and certifications", "certificates"]
+    proj_lines = extract_section_bullets_from_text(resume_text, proj_headers, common_stops + cert_headers)
+    cert_lines = extract_section_bullets_from_text(resume_text, cert_headers, common_stops + proj_headers)
     num_proj = len(proj_lines)
     num_certs = len(cert_lines)
 
     jd_all_skills = req_skills | pref_skills
-    rel_proj = 0
-    for line in proj_lines:
-        low_line = line.lower()
-        if any(sk in low_line for sk in jd_all_skills) or any(
-            canon in jd_all_skills and alias in low_line for alias, canon in skill_synonyms.items()
-        ):
-            rel_proj += 1
+    rel_proj = sum(
+        1
+        for line in proj_lines
+        if any(_text_contains_skill(sk, line, skill_synonyms=skill_synonyms) for sk in jd_all_skills)
+    )
     proj_ratio = round(rel_proj / num_proj, 3) if num_proj > 0 else 0.0
 
     jd_tokens = set(re.findall(r"[a-z0-9\+\#\.]+", jd_info["jd_text"].lower()))
@@ -537,11 +679,15 @@ def screen_uploaded_resumes(jd_text, file_entries, reg_bundle, cls_bundle):
         }, None
 
     df_infer = pd.DataFrame(records)
-    X_infer = df_infer[feature_cols]
+    X_infer = df_infer[feature_cols].copy()
+    # Training data always had 1-3 preferred skills; neutralize when a custom JD omits them
+    no_pref_mask = X_infer["total_pref_skills"] == 0
+    if no_pref_mask.any():
+        X_infer.loc[no_pref_mask, "pref_skill_match_pct"] = X_infer.loc[no_pref_mask, "req_skill_match_pct"]
 
     # Independent predictions from saved Regression and Classification models
     pred_scores = np.clip(reg_bundle["model"].predict(X_infer), 0.0, 100.0)
-    pred_categories = cls_bundle["model"].predict(X_infer)
+    pred_categories = np.asarray(cls_bundle["model"].predict(X_infer)).ravel()
 
     df_infer["predicted_score"] = np.round(pred_scores, 2)
     df_infer["predicted_category"] = [str(cat) for cat in pred_categories]

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}FitScore AI – Resume-to-Job Matching System{% endblock %}
+{% block title %}SkillSense : Candidate Scoring System{% endblock %}
 
 {% block content %}
 <section class="hero-section">
@@ -13,7 +13,7 @@
       <h1 class="hero-title">Find the Right Candidate, Faster.</h1>
       <p class="hero-subtitle">
         Compare one or dozens of PDF and DOCX resumes directly against any custom job description.
-        FitScore AI combines machine learning scoring, category classification, and transparent skill-gap
+        SkillSense combines machine learning scoring, category classification, and transparent skill-gap
         explanations to rank applicants objectively in seconds.
       </p>
       <div class="hero-actions">
@@ -94,8 +94,8 @@
         </div>
         <h3>Suitability Scoring</h3>
         <p>
-          Predicts a 0–100 score via our saved CatBoost Regressor and independently assigns a 5-tier
-          suitability category via Logistic Regression.
+          Predicts a 0–100 score via our tuned CatBoost Regressor and independently assigns a 5-tier
+          suitability category via Logistic Regression (Balanced).
         </p>
       </article>
     </div>

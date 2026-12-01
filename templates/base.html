@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}FitScore AI – Resume-to-Job Matching System{% endblock %}</title>
+  <title>{% block title %}SkillSense : Candidate Scoring System{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/logo.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,10 +15,10 @@
   <header class="navbar">
     <div class="container nav-inner">
       <a href="{{ url_for('index') }}" class="brand">
-        <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="FitScore AI Logo" class="brand-icon">
+        <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="SkillSense Logo" class="brand-icon">
         <div class="brand-text">
-          <span class="brand-name">FitScore AI</span>
-          <span class="brand-tag">Resume-to-Job Matching</span>
+          <span class="brand-name">SkillSense</span>
+          <span class="brand-tag">Candidate Scoring System</span>
         </div>
       </a>
 
@@ -55,10 +55,10 @@
   <footer class="footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <strong>FitScore AI</strong> – Resume-to-Job Matching &amp; Candidate Ranking System
+        <strong>SkillSense</strong> : Candidate Scoring System
       </div>
       <div class="footer-meta">
-        Powered by CatBoost Regressor &amp; Logistic Regression · Heuristic-trained decision support
+        Powered by CatBoost Regressor (Tuned) &amp; Logistic Regression (Balanced) · Heuristic-trained decision support
       </div>
     </div>
   </footer>

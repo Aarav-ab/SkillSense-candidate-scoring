@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FitScore AI Frontend Interactions & Chart.js Visualizations
+   SkillSense : Candidate Scoring System Frontend Interactions & Chart.js Visualizations
    ========================================================================== */
 
 document.addEventListener("DOMContentLoaded", () => {

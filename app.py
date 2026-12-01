@@ -1,4 +1,4 @@
-"""FitScore AI – Flask Web Application for Resume Screening and Candidate Ranking."""
+"""SkillSense : Candidate Scoring System – Flask Web Application."""
 
 import csv
 import io
@@ -39,7 +39,7 @@ CLS_MODEL_PATH = os.path.join(BASE_DIR, "resume_classification_model.pkl")
 REG_BUNDLE, CLS_BUNDLE = load_and_verify_models(REG_MODEL_PATH, CLS_MODEL_PATH)
 
 # Temporary server-side session results store (works across worker threads without DB)
-SESSION_STORE_DIR = os.path.join(tempfile.gettempdir(), "fitscore_ai_sessions")
+SESSION_STORE_DIR = os.path.join(tempfile.gettempdir(), "skillsense_sessions")
 os.makedirs(SESSION_STORE_DIR, exist_ok=True)
 MAX_STORED_SESSIONS = 30
 
@@ -102,7 +102,7 @@ def health():
 
 @app.route("/")
 def index():
-    """Render the FitScore AI SaaS landing page."""
+    """Render the SkillSense landing page."""
     return render_template("index.html", active_page="home")
 
 
@@ -218,7 +218,7 @@ def download_csv():
         "Rank",
         "Candidate",
         "Predicted Suitability Score (0-100)",
-        "Predicted Category (Logistic Regression)",
+        f"Predicted Category ({CLS_BUNDLE['model_name']})",
         "Required Skill Match (%)",
         "Preferred Skill Match (%)",
         "Candidate Experience (Years)",
